@@ -1,0 +1,1134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shed plans for the drafter</title>
+<style>
+  /*
+   * Look: Apple-style grouped lists on a quiet grey page. One accent, the shed blue: the colour
+   * that means "shed" on the drawing is also the colour of every choice and the main button.
+   */
+  :root {
+    --bg:#f5f5f7; --surface:#fff; --ink:#1d1d1f; --ink-2:#6e6e73; --ink-3:#a1a1a6;
+    --hair:rgba(60,60,67,.13); --fill:rgba(118,118,128,.12);
+    --shed:#0a66ff; --shed-soft:rgba(10,102,255,.1); --danger:#d70015; --ok:#1f7a3a;
+    --r-lg:18px; --r-md:12px; --r-sm:9px;
+  }
+  * { box-sizing:border-box; }
+  html { -webkit-text-size-adjust:100%; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+    font:17px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing:antialiased; font-feature-settings:"tnum" 1; }
+  :focus-visible { outline:3px solid var(--shed); outline-offset:2px; border-radius:6px; }
+
+  header { position:sticky; top:0; z-index:20; height:56px; display:flex; align-items:center; gap:10px;
+    padding:0 24px; background:rgba(245,245,247,.82); backdrop-filter:saturate(180%) blur(18px);
+    -webkit-backdrop-filter:saturate(180%) blur(18px); border-bottom:1px solid var(--hair); }
+  .mark { width:22px; height:22px; border-radius:6px; background:var(--ink); position:relative; flex:none; }
+  .mark::after { content:""; position:absolute; left:4px; right:4px; bottom:5px; height:3px; border-radius:2px; background:var(--shed); }
+  header h1 { font-size:17px; font-weight:600; letter-spacing:-.01em; margin:0; }
+
+  .app { display:grid; grid-template-columns:minmax(0,1fr) 440px; grid-template-areas:"map addr" "map steps";
+    grid-template-rows:auto 1fr; gap:0 28px; max-width:1360px; margin:0 auto; padding:24px; align-items:start; }
+  #mapSec { grid-area:map; position:sticky; top:80px; }
+  #addrSec { grid-area:addr; }
+  #steps { grid-area:steps; }
+  @media (max-width:900px) {
+    .app { grid-template-columns:1fr; grid-template-areas:"addr" "map" "steps"; padding:16px; }
+    #mapSec { position:static; margin-bottom:8px; }
+    header { padding:0 16px; }
+  }
+
+  /* Sections: a short title and a white group of rows, like iOS Settings. */
+  section { margin-bottom:26px; }
+  section > h2 { font-size:20px; font-weight:600; letter-spacing:-.015em; margin:0 0 4px 4px; }
+  .hint { color:var(--ink-2); font-size:15px; margin:0 0 10px 4px; }
+  .group { background:var(--surface); border-radius:var(--r-lg); overflow:hidden; }
+  .row { display:flex; align-items:center; gap:12px; min-height:52px; padding:10px 16px; position:relative; }
+  .row + .row::before { content:""; position:absolute; top:0; left:16px; right:0; height:1px; background:var(--hair); }
+  .row > .k { flex:1; }
+  .row > .v { color:var(--ink-2); }
+  .stack { display:block; }
+  .stack > .k { display:block; margin-bottom:8px; }
+
+  input[type=text], input[type=number], textarea { font:inherit; color:inherit; border:0; background:transparent; width:100%; padding:0; }
+  input::placeholder, textarea::placeholder { color:var(--ink-3); }
+  input[type=number] { -moz-appearance:textfield; }
+  input[type=number]::-webkit-inner-spin-button { -webkit-appearance:none; }
+  textarea { resize:vertical; min-height:44px; }
+
+  /* Address search */
+  .search { position:relative; }
+  .search .row { min-height:56px; }
+  .search svg.glass { flex:none; width:18px; height:18px; color:var(--ink-3); }
+  #addr { font-size:19px; }
+  #results { position:absolute; left:0; right:0; top:calc(100% + 6px); z-index:15; list-style:none; margin:0; padding:6px;
+    background:var(--surface); border-radius:var(--r-md); box-shadow:0 12px 32px rgba(0,0,0,.14), 0 0 0 1px var(--hair); }
+  #results li { padding:11px 12px; border-radius:8px; cursor:pointer; }
+  #results li:hover { background:var(--fill); }
+  .msg { color:var(--danger); font-size:15px; margin:10px 4px 0; }
+
+  /* The sketch */
+  /* Desktop: as tall as the window allows (header 56 + padding 48 + legend 34), never past the fold. */
+  .canvas { position:relative; background:var(--surface); border-radius:var(--r-lg); overflow:hidden; display:grid; place-items:center;
+    height:calc(100vh - 138px); height:calc(100dvh - 138px); min-height:360px; max-height:860px; }
+  @media (max-width:900px) { .canvas { height:auto; min-height:0; aspect-ratio:1 / 1; } }
+  .canvas.empty { background:var(--surface) radial-gradient(circle, rgba(60,60,67,.16) 1px, transparent 1.4px) 0 0 / 22px 22px; }
+  .canvas .placeholder { color:var(--ink-2); text-align:center; padding:24px; max-width:300px; }
+  .canvas .placeholder b { display:block; color:var(--ink); font-size:19px; font-weight:600; margin-bottom:4px; }
+  #sketch { width:100%; height:100%; }
+  #sketch svg { width:100%; height:100%; display:block; touch-action:manipulation; }
+  #sketch { cursor:grab; touch-action:none; }
+  #sketch.dragging { cursor:grabbing; }
+  .side { cursor:pointer; }
+  .side .halo { stroke-opacity:.14; transition:stroke-opacity .15s; }
+  .side.invite .halo { stroke-opacity:.22; }
+  .side:hover .halo { stroke-opacity:.38; }
+  .side.on .halo { stroke-opacity:0; }
+  .mapctl { position:absolute; right:14px; bottom:14px; display:flex; flex-direction:column; gap:8px; align-items:flex-end; z-index:2; }
+  .zoom { display:flex; flex-direction:column; background:var(--surface); border-radius:10px; box-shadow:0 2px 10px rgba(0,0,0,.14); overflow:hidden; }
+  .zoom button, .recenter { border:0; background:var(--surface); color:var(--ink); font:inherit; cursor:pointer; }
+  .zoom button { width:38px; height:38px; font-size:20px; line-height:1; }
+  .zoom button + button { border-top:1px solid var(--hair); }
+  .zoom button:hover, .recenter:hover { background:#f2f4f7; }
+  .recenter { padding:9px 14px; border-radius:999px; box-shadow:0 2px 10px rgba(0,0,0,.14); font-size:14px; font-weight:600; color:var(--shed); }
+  .legend { display:flex; flex-wrap:wrap; gap:6px 18px; margin:12px 4px 0; color:var(--ink-2); font-size:14px; }
+  .legend span { display:inline-flex; align-items:center; gap:8px; }
+  .legend i { width:22px; height:0; border-top:4px solid var(--shed); border-radius:2px; }
+  .legend i.street { border-top:3px solid var(--ink); }
+  .legend i.nb { border-top:2px dashed #7d8791; }
+  .legend i.tap { border-top:8px solid rgba(10,102,255,.22); border-radius:4px; }
+  .legend i.lot { width:16px; height:12px; border:1.5px solid #1d1d1f; background:#fff3c7; border-radius:2px; }
+  .legend .how { margin-left:auto; }
+
+  /* Marked sides */
+  .sideCard { background:var(--surface); border-radius:var(--r-lg); margin-bottom:10px; overflow:hidden; }
+  .sideCard .row:first-child .k { font-weight:600; }
+  .sideCard .row:first-child .v { font-weight:600; color:var(--shed); }
+  .empty-sides { background:var(--surface); border-radius:var(--r-lg); padding:16px; color:var(--ink-2); font-size:15px; border:1.5px dashed rgba(10,102,255,.35); }
+  .empty-sides b { display:block; color:var(--ink); font-size:17px; font-weight:600; margin-bottom:2px; }
+  .sideCard { transition:box-shadow .3s; }
+  .sideCard.flash { animation:arrive 1.4s ease-out; }
+  @keyframes arrive { 0%, 35% { box-shadow:0 0 0 2px var(--shed); background:#eef4ff; } 100% { box-shadow:0 0 0 0 transparent; background:var(--surface); } }
+  .sideCard:hover { box-shadow:0 0 0 1.5px rgba(10,102,255,.35); }
+  .side.hl .halo { stroke-opacity:.45; }
+  .total { display:flex; justify-content:space-between; padding:6px 16px 0; font-weight:600; }
+  .total span:last-child { color:var(--shed); }
+
+  /* Segmented control (radio inputs underneath) */
+  .seg { display:flex; width:100%; background:var(--fill); border-radius:var(--r-sm); padding:2px; gap:2px; }
+  .seg label { flex:1; position:relative; text-align:center; font-size:14px; font-weight:500; padding:7px 8px; border-radius:7px; cursor:pointer; color:var(--ink); line-height:1.25; }
+  .seg input { position:absolute; opacity:0; pointer-events:none; }
+  .seg label:has(input:checked) { background:var(--surface); box-shadow:0 1px 3px rgba(0,0,0,.12), 0 0 0 .5px rgba(0,0,0,.04); }
+  .seg label:has(input:focus-visible) { outline:3px solid var(--shed); outline-offset:1px; }
+  .seg small { display:block; color:var(--ink-2); font-size:12px; font-weight:400; }
+  .feet { display:flex; align-items:center; gap:6px; flex:none; }
+  .feet input { width:64px; text-align:right; font-weight:600; }
+  .feet span { color:var(--ink-2); }
+  .ends { display:flex; flex-direction:column; width:100%; }
+  button.end { all:unset; box-sizing:border-box; display:flex; align-items:center; gap:10px; padding:10px 2px; cursor:pointer; font-size:16px; }
+  button.end + button.end { border-top:1px solid var(--hair); }
+  button.end::before { content:""; width:20px; height:20px; border-radius:50%; border:1.5px solid var(--ink-3); flex:none; }
+  button.end.sel::before { border:6px solid var(--shed); }
+  button.end:focus-visible { outline:3px solid var(--shed); }
+
+  /* Switch (checkbox underneath) */
+  .switch { display:inline-flex; align-items:center; gap:8px; color:var(--ink-2); font-size:15px; cursor:pointer; flex:none; }
+  .switch input { appearance:none; -webkit-appearance:none; width:44px; height:26px; border-radius:13px; background:rgba(120,120,128,.24);
+    position:relative; margin:0; cursor:pointer; transition:background .2s; }
+  .switch input::after { content:""; position:absolute; top:2px; left:2px; width:22px; height:22px; border-radius:50%; background:#fff;
+    box-shadow:0 2px 4px rgba(0,0,0,.2); transition:transform .2s; }
+  .switch input:checked { background:var(--shed); }
+  .switch input:checked::after { transform:translateX(18px); }
+  .unitbox { display:inline-flex; align-items:baseline; gap:4px; }
+  .unitbox span { color:var(--ink-2); }
+  .unitbox:has(.num:disabled) { opacity:.4; }
+  .num { width:56px !important; text-align:right; font-weight:600; }
+  .group input:focus-visible, .group textarea:focus-visible { outline:none; }
+  .row:focus-within { background:var(--shed-soft); }
+  .num:disabled { color:var(--ink-3); }
+
+  /* Email preview */
+  .mail .row { align-items:flex-start; }
+  .mail .k { color:var(--ink-2); flex:0 0 70px !important; font-size:15px; padding-top:1px; }
+  .mail .subj { font-weight:600; }
+  #out { margin:4px -16px -10px; }
+  #out > table { border:0 !important; border-radius:0 !important; max-width:none !important; }
+  #out table table td:first-child { width:128px !important; }
+  .primary { display:block; width:100%; margin-top:14px; border:0; border-radius:var(--r-md); padding:15px 18px; cursor:pointer;
+    background:var(--shed); color:#fff; font:inherit; font-weight:600; font-size:17px; }
+  .primary:hover { background:#0058e0; }
+  .primary:active { transform:scale(.99); }
+  .secondary { display:flex; justify-content:center; flex-wrap:wrap; gap:6px 22px; margin-top:12px; }
+  .secondary button { border:0; background:none; color:var(--shed); font:inherit; font-size:15px; cursor:pointer; padding:4px; }
+  .copied { margin-top:12px; padding:12px 14px; border-radius:var(--r-md); background:rgba(31,122,58,.1); color:var(--ok); font-size:15px; }
+  .copied.bad { background:rgba(215,0,21,.08); color:var(--danger); }
+  .needs { margin:14px 4px -4px; color:var(--ink-2); font-size:14px; }
+  .jump { all:unset; cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
+  .jump:focus-visible { outline:2px solid var(--danger); }
+  .missing { box-shadow:inset 0 0 0 2px var(--danger); border-radius:6px; }
+  .row:has(.missing) { background:rgba(215,0,21,.04); }
+  .hidden { display:none !important; }
+
+  /* Loading: the map shimmers with a block-like grid, the panel shows grey placeholders. */
+  .loader, .skeleton { display:none; }
+  .canvas.loading { position:relative; background:var(--surface); }
+  .canvas.loading::before { content:""; position:absolute; inset:0;
+    background:linear-gradient(90deg, transparent 0, rgba(255,255,255,.75) 50%, transparent 100%) -100% 0 / 50% 100% no-repeat,
+      repeating-linear-gradient(28deg, #eef0f3 0 46px, transparent 46px 60px),
+      repeating-linear-gradient(-62deg, #eef0f3 0 80px, transparent 80px 94px), #f7f7f9;
+    animation:sweep 1.3s ease-in-out infinite; }
+  .canvas.loading .loader { display:flex; align-items:center; gap:10px; position:relative; z-index:1;
+    background:var(--surface); padding:10px 16px; border-radius:999px; box-shadow:0 4px 16px rgba(0,0,0,.1); font-size:15px; }
+  .spin { width:16px; height:16px; border-radius:50%; border:2px solid var(--shed-soft); border-top-color:var(--shed); animation:turn .8s linear infinite; }
+  #steps.loading .skeleton { display:block; }
+  .sk { border-radius:var(--r-md); background:linear-gradient(90deg, #e9e9ee 0, #f4f4f7 50%, #e9e9ee 100%) 0 0 / 200% 100%; animation:shine 1.3s ease-in-out infinite; }
+  .sk-title { width:55%; height:22px; margin:6px 4px 10px; border-radius:6px; }
+  .sk-line { width:85%; height:14px; margin:0 4px 12px; border-radius:6px; }
+  .sk-card { height:104px; border-radius:var(--r-lg); margin-bottom:26px; }
+  .sk-card.tall { height:190px; }
+  @keyframes sweep { to { background-position:200% 0, 0 0, 0 0, 0 0; } }
+  @keyframes shine { to { background-position:-200% 0; } }
+  @keyframes turn { to { transform:rotate(360deg); } }
+  .note { color:var(--ink-2); font-size:14px; margin:8px 4px 0; display:flex; align-items:center; gap:8px; }
+  @media (prefers-reduced-motion:reduce) { * { transition:none !important; animation:none !important; } }
+</style>
+</head>
+<body>
+<header><span class="mark" aria-hidden="true"></span><h1>Shed plans</h1></header>
+
+<div class="app">
+  <section id="addrSec">
+    <h2>Address</h2>
+    <div class="search">
+      <div class="group"><label class="row">
+        <svg class="glass" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6"/><path d="M13 13l5 5" stroke-linecap="round"/></svg>
+        <input type="text" id="addr" autocomplete="off" placeholder="2324 Walton Ave, Bronx" aria-label="Address">
+      </label></div>
+      <ul id="results" class="hidden" role="listbox"></ul>
+    </div>
+    <div id="msg" class="msg hidden"></div>
+  </section>
+
+  <div id="mapSec">
+    <div class="canvas empty" id="canvas">
+      <div class="placeholder" id="placeholder"><b>Start with the address</b>The lot and its block appear here. Then tap the sides where the shed goes.</div>
+      <div id="sketch" class="hidden"></div>
+      <div class="mapctl hidden" id="mapCtl">
+        <button type="button" class="recenter hidden" id="recenter">Re-center</button>
+        <div class="zoom"><button type="button" id="zoomIn" aria-label="Zoom in">+</button><button type="button" id="zoomOut" aria-label="Zoom out">−</button></div>
+      </div>
+      <div class="loader" aria-live="polite"><span class="spin" aria-hidden="true"></span><span id="loadStep"></span></div>
+    </div>
+    <div class="legend hidden" id="sketchCard">
+      <span><i></i>Shed</span><span><i class="tap"></i>Side you can tap</span><span><i class="lot"></i>This lot</span><span><i class="street"></i>Faces a street</span><span><i class="nb"></i>Next to another lot</span><span class="how">Drag to move, pinch or scroll to zoom</span>
+    </div>
+    <div class="note hidden" id="outlineNote"><span class="spin" aria-hidden="true"></span>Checking for newer building outlines</div>
+  </div>
+
+  <div id="steps">
+    <div class="skeleton" aria-hidden="true">
+      <div class="sk sk-title"></div><div class="sk sk-line"></div><div class="sk sk-card"></div>
+      <div class="sk sk-title"></div><div class="sk sk-card tall"></div>
+    </div>
+    <section id="sidesCard" class="hidden">
+      <h2>Where the shed goes</h2>
+      <p class="hint">Tap a side of the lot on the sketch to add it. Tap it again to remove it.</p>
+      <div id="sides"></div>
+      <div class="total" id="total"></div>
+    </section>
+
+    <section id="jobCard" class="hidden">
+      <h2>Job details</h2>
+      <div class="group">
+        <div class="row"><span class="k">Job</span>
+          <div class="seg" role="radiogroup" id="jobType" style="max-width:62%">
+            <label><input type="radio" name="jt" value="shed" checked>Shed</label>
+            <label><input type="radio" name="jt" value="both">Shed + scaffold</label>
+          </div></div>
+        <label class="row"><span class="k">Contractor</span><input type="text" id="client" placeholder="Required" style="text-align:right;max-width:60%"></label>
+        <div class="row"><span class="k">Shed height</span>
+          <span class="unitbox"><input type="number" id="height" min="1" class="num" placeholder="" aria-label="Shed height in feet"><span>ft</span></span>
+          <label class="switch"><input type="checkbox" id="heightDef" role="switch"> Default</label></div>
+        <div class="row"><span class="k">Shed width</span>
+          <span class="unitbox"><input type="number" id="width" min="1" class="num" placeholder="" aria-label="Shed width in feet"><span>ft</span></span>
+          <label class="switch"><input type="checkbox" id="widthDef" role="switch"> Default</label></div>
+        <label class="row stack"><span class="k">Notes for the drafter</span><textarea id="notes" rows="2" placeholder="Optional"></textarea></label>
+      </div>
+    </section>
+
+    <section id="outCard" class="hidden">
+      <h2>Email to the drafter</h2>
+      <div class="group mail">
+        <div class="row"><span class="k">Subject</span><span class="subj" id="subject"></span></div>
+        <div class="row stack"><span class="k">Message</span><div id="out"></div></div>
+        <div class="row"><span class="k">Sketch</span><span class="v">Included as a picture</span></div>
+      </div>
+      <p id="needs" class="needs hidden"></p>
+      <button type="button" id="copyBoth" class="primary">Copy text and sketch</button>
+      <div class="secondary">
+        <button type="button" id="copyText">Copy text only</button>
+        <button type="button" id="copyImg">Copy sketch only</button>
+        <button type="button" id="png">Download sketch</button>
+      </div>
+      <div id="copied" class="copied hidden" role="status" aria-live="polite"></div>
+    </section>
+  </div>
+</div>
+
+<script>
+/*
+ * Data (all public, no keys, all allow browser calls):
+ *  - Address → BBL/BIN: NYC Planning GeoSearch  geosearch.planninglabs.nyc
+ *  - Tax-lot outlines for the block: MapPLUTO on NYC Planning's Carto (the source ZoLa uses)
+ *  - Building outlines: NYC Open Data Building Footprints (5zhs-2jue)
+ *  - Street centerlines + names: NYC Open Data Centerline / CSCL (inkn-q76z)
+ */
+const GEOSEARCH = "https://geosearch.planninglabs.nyc/v2/autocomplete"
+const CARTO = "https://planninglabs.carto.com/api/v2/sql"
+const FOOTPRINTS = "https://data.cityofnewyork.us/resource/5zhs-2jue.geojson"
+const BORO = { 1: ["MN", "Manhattan"], 2: ["BX", "Bronx"], 3: ["BK", "Brooklyn"], 4: ["QN", "Queens"], 5: ["SI", "Staten Island"] }
+const FT = 3.28084
+
+const $ = (s) => document.querySelector(s)
+let state = null // { job, lots, target, buildings, streets, sides, proj }
+
+/* ---------- Address search ---------- */
+let timer, picks = []
+$("#addr").addEventListener("input", (e) => {
+  clearTimeout(timer)
+  const q = e.target.value.trim()
+  if (q.length < 4) return $("#results").classList.add("hidden")
+  timer = setTimeout(() => search(q), 250)
+})
+async function search(q) {
+  try {
+    const r = await (await fetch(`${GEOSEARCH}?text=${encodeURIComponent(q)}`)).json()
+    picks = (r.features || []).filter((f) => f.properties?.addendum?.pad?.bbl).slice(0, 6)
+    $("#results").innerHTML = picks.map((f, i) => `<li role="option" data-i="${i}">${tidyAddress(f.properties.name)}<span style="color:var(--ink-2)">, ${f.properties.borough}</span></li>`).join("")
+      || `<li>No match. Check the house number and street.</li>`
+    $("#results").classList.remove("hidden")
+  } catch (e) { showMsg("Couldn't reach the address search. Check the internet.") }
+}
+$("#results").addEventListener("click", (e) => {
+  const li = e.target.closest("li[data-i]")
+  if (!li) return
+  const f = picks[+li.dataset.i]
+  $("#addr").value = `${tidyAddress(f.properties.name)}, ${f.properties.borough}`
+  $("#results").classList.add("hidden")
+  load(f)
+})
+document.addEventListener("click", (e) => { if (!e.target.closest(".search")) $("#results").classList.add("hidden") })
+
+function showMsg(t) { $("#msg").textContent = t; $("#msg").classList.toggle("hidden", !t) }
+
+/* ---------- Load everything for one address ---------- */
+async function load(feature) {
+  showMsg("")
+  const p = feature.properties
+  const bbl = String(p.addendum.pad.bbl)
+  const job = {
+    label: `${tidyAddress(p.name)}, ${p.borough}`,
+    bbl, bin: String(p.addendum.pad.bin || ""),
+    boro: BORO[bbl[0]][1], block: String(+bbl.slice(1, 6)), lot: String(+bbl.slice(6))
+  }
+  loading("Finding the lot")
+  try {
+    const sql = `SELECT bbl, address, zipcode, ownername, lotarea, lotfront, lotdepth, numbldgs, numfloors, bldgarea, unitsres, unitstotal, landuse, zonedist1, zonedist2, overlay1, overlay2, zonemap, ST_AsGeoJSON(the_geom) g FROM dcp_mappluto WHERE borough='${BORO[bbl[0]][0]}' AND block=${+job.block}`
+    const lots = (await (await fetch(`${CARTO}?q=${encodeURIComponent(sql)}`)).json()).rows
+      .map((r) => ({ bbl: String(r.bbl), address: r.address, pluto: r, rings: rings(JSON.parse(r.g)) }))
+    const target = lots.find((l) => l.bbl === bbl)
+    if (target) job.lotInfo = target.pluto
+    if (!target) { loading(null); $("#placeholder").classList.remove("hidden"); $("#canvas").classList.add("empty"); return showMsg("This lot isn't in the city's tax-lot map (new or merged lot?). Use the map screenshot this time.") }
+
+    // Bounding box of the block, padded ~60 m so the surrounding streets are included.
+    const all = lots.flatMap((l) => l.rings.flat())
+    const box = bbox(all, 0.0007)
+    loading("Drawing the block")
+    // Streets and building outlines come from Carto (well under a second). Its building outlines
+    // date from 2018, so today's outlines are fetched from NYC Open Data at the same time (4–9 s)
+    // and swapped in when they arrive; see refreshBuildings.
+    const env = `ST_MakeEnvelope(${box.w},${box.s},${box.e},${box.n},4326)`
+    const carto = (q) => fetch(`${CARTO}?q=${encodeURIComponent(q)}`).then((r) => r.json()).then((d) => d.rows)
+    const fresh = fetch(`${FOOTPRINTS}?$select=bin,the_geom&$where=${encodeURIComponent(`within_box(the_geom,${box.n},${box.w},${box.s},${box.e})`)}&$limit=500`)
+      .then((r) => r.json()).then((fc) => fc.features.map((f) => ({ bin: String(f.properties.bin), rings: rings(f.geometry) })))
+    const [fp, cl] = await Promise.all([
+      carto(`SELECT bin, ST_AsGeoJSON(the_geom, 7) g FROM building_footprints WHERE the_geom && ${env}`),
+      carto(`SELECT street_nm, streetwidt, ST_AsGeoJSON(the_geom, 7) g FROM dcp_dcm_street_centerline WHERE the_geom && ${env}
+             AND feat_type = 'Mapped_St' AND paper_st = 'N' AND stair_st = 'N' AND street_nm IS NOT NULL`)
+    ])
+    const buildings = fp.map((r) => ({ bin: String(r.bin), rings: rings(JSON.parse(r.g)) }))
+    const streets = cl.map((r) => ({ name: tidyStreet(r.street_nm), width: +r.streetwidt || 60, lines: lines(JSON.parse(r.g)) }))
+
+    const lat0 = (box.n + box.s) / 2, lon0 = (box.e + box.w) / 2
+    const k = Math.cos(lat0 * Math.PI / 180)
+    const proj = ([lon, lat]) => [(lon - lon0) * k * 111320 * FT, -(lat - lat0) * 110540 * FT] // feet, y down = south
+    const unproj = ([x, y]) => [x / (k * 111320 * FT) + lon0, -y / (110540 * FT) + lat0]
+
+    state = { job, lots, target, buildings: alignBuildings(buildings, lots, proj, unproj), streets, proj, unproj, oldOutlines: true }
+    state.sides = findSides(state)
+    loading(null)
+    render()
+    refreshBuildings(state, fresh)
+  } catch (e) {
+    console.error(e)
+    loading(null)
+    showMsg("Couldn't load the lot map (" + e.message + "). Try again, or use the map screenshot this time.")
+  }
+}
+
+/*
+ * Swap in today's building outlines. The sides come from the lot lines, so they line up one for
+ * one; only "follow the building front" can change. The user's choices on each side are kept.
+ */
+async function refreshBuildings(st, fresh) {
+  let buildings
+  try { buildings = await fresh } catch (e) { console.warn("Current building outlines didn't load; showing 2018 ones", e) }
+  if (state !== st) return // another address was picked meanwhile
+  st.oldOutlines = false
+  if (buildings?.length) {
+    const before = st.sides
+    st.buildings = alignBuildings(buildings, st.lots, st.proj, st.unproj)
+    st.sides = findSides(st)
+    st.sides.forEach((sd, i) => {
+      const o = before[i]
+      if (!o) return
+      Object.assign(sd, { on: o.on, full: o.full, feet: o.feet, fromEnd: o.fromEnd, follow: o.follow && !!sd.profile })
+    })
+  }
+  render()
+}
+
+/* Loading state: shimmer on the map and the panel, with one line saying what it's doing. */
+function loading(step) {
+  const on = !!step
+  $("#canvas").classList.toggle("loading", on)
+  $("#steps").classList.toggle("loading", on)
+  $("#loadStep").textContent = step || ""
+  if (on) {
+    $("#placeholder").classList.add("hidden"); $("#sketch").classList.add("hidden"); $("#canvas").classList.remove("empty")
+    ;["#sidesCard", "#jobCard", "#outCard", "#sketchCard"].forEach((c) => $(c).classList.add("hidden"))
+  }
+}
+
+/* ---------- Geometry helpers ---------- */
+function rings(g) {
+  if (!g) return []
+  if (g.type === "Polygon") return [g.coordinates[0]]
+  if (g.type === "MultiPolygon") return g.coordinates.map((p) => p[0])
+  return []
+}
+function lines(g) {
+  if (!g) return []
+  if (g.type === "LineString") return [g.coordinates]
+  if (g.type === "MultiLineString") return g.coordinates
+  return []
+}
+function bbox(pts, pad = 0) {
+  let n = -90, s = 90, e = -180, w = 180
+  for (const [x, y] of pts) { n = Math.max(n, y); s = Math.min(s, y); e = Math.max(e, x); w = Math.min(w, x) }
+  return { n: n + pad, s: s - pad, e: e + pad, w: w - pad }
+}
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1]]
+const len = (v) => Math.hypot(v[0], v[1])
+function distToSeg(p, a, b) {
+  const ab = sub(b, a), t = Math.max(0, Math.min(1, ((p[0] - a[0]) * ab[0] + (p[1] - a[1]) * ab[1]) / (ab[0] ** 2 + ab[1] ** 2 || 1)))
+  return len(sub(p, [a[0] + ab[0] * t, a[1] + ab[1] * t]))
+}
+/* "50 GREENE AVENUE" → "50 Greene Ave", "51 EAST 183 STREET" → "51 East 183rd St" */
+function tidyAddress(a) {
+  const m = String(a || "").trim().match(/^([\d-]+[A-Z]?)\s+(.*)$/i)
+  const street = tidyStreet(m ? m[2] : a).replace(/\bAvenue\b/g, "Ave").replace(/\bStreet\b/g, "St")
+    .replace(/\bPlace\b/g, "Pl").replace(/\bRoad\b/g, "Rd").replace(/\bBoulevard\b/g, "Blvd")
+  return m ? `${m[1]} ${street}` : street
+}
+function tidyStreet(s) {
+  return String(s || "").replace(/\s+/g, " ").trim().toLowerCase()
+    .replace(/\b(\d+)\b/g, (m) => m + (/1[123]$/.test(m) ? "th" : { 1: "st", 2: "nd", 3: "rd" }[m.slice(-1)] || "th"))
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .replace(/^(East|West|North|South) (?=\S)/, (m, d) => d[0] + " ")
+    .replace(/\b(Avenue|Street|Place|Boulevard|Road|Parkway|Drive|Terrace|Court|Lane|Highway|Expressway)\b/g,
+      (w) => ({ Avenue: "Ave", Street: "St", Place: "Pl", Boulevard: "Blvd", Road: "Rd", Parkway: "Pkwy", Drive: "Dr",
+        Terrace: "Ter", Court: "Ct", Lane: "Ln", Highway: "Hwy", Expressway: "Expy" })[w])
+    .replace(/\.(?=\s|$)/g, "").replace(/ And /g, " and ")
+}
+
+/*
+ * The lot's outline, split into "sides": consecutive edges that run in nearly the same
+ * direction are merged, so a slightly kinked frontage is still one side. Each side is then
+ * classified: if another lot on the block touches it, it's a neighbour side; otherwise it
+ * faces a street, and the nearest street centerline names it. Of the remaining sides, the
+ * one facing away from the main street is the rear.
+ */
+function findSides({ target, lots, streets, buildings, proj }) {
+  const ring = target.rings.sort((a, b) => b.length - a.length)[0].map(proj)
+  if (len(sub(ring[0], ring[ring.length - 1])) < 0.01) ring.pop()
+  const edges = ring.map((a, i) => [a, ring[(i + 1) % ring.length]]).filter(([a, b]) => len(sub(b, a)) > 0.5)
+  const ang = ([a, b]) => Math.atan2(b[1] - a[1], b[0] - a[0])
+  const turn = (x, y) => { let d = Math.abs(ang(x) - ang(y)) % (2 * Math.PI); return Math.min(d, 2 * Math.PI - d) }
+
+  // Merge runs of edges that turn less than 20°.
+  let groups = [[edges[0]]]
+  for (let i = 1; i < edges.length; i++) {
+    const g = groups[groups.length - 1]
+    if (turn(g[g.length - 1], edges[i]) < 20 * Math.PI / 180) g.push(edges[i]); else groups.push([edges[i]])
+  }
+  if (groups.length > 1) {
+    const first = groups[0], last = groups[groups.length - 1]
+    if (turn(last[last.length - 1], first[0]) < 20 * Math.PI / 180) groups[0] = last.concat(first), groups.pop()
+  }
+
+  const others = lots.filter((l) => l !== target).flatMap((l) => l.rings.map((r) => ({ lot: l, r: r.map(proj) })))
+  const touching = (p) => others.find(({ r }) => r.some((a, i) => i && distToSeg(p, r[i - 1], a) < 2))?.lot
+  const touches = (p) => !!touching(p)
+  const streetSegs = streets.flatMap((s) => s.lines.flatMap((l) => l.map(proj).map((a, i, arr) => i ? { name: s.name, a: arr[i - 1], b: a } : null).filter(Boolean)))
+
+  const sides = groups.map((g) => {
+    const pts = [g[0][0], ...g.map((e) => e[1])]
+    const length = g.reduce((n, [a, b]) => n + len(sub(b, a)), 0)
+    // sample 3 points along the side: a side counts as shared if most of it touches a neighbour
+    const samples = [0.25, 0.5, 0.75].map((t) => pointAt(pts, length * t))
+    const shared = samples.filter(touches).length >= 2
+    const mid = pointAt(pts, length / 2)
+    let street = null
+    if (!shared) {
+      let best = Infinity
+      for (const s of streetSegs) { const d = distToSeg(mid, s.a, s.b); if (d < best) best = d, street = s.name }
+      if (best > 150) street = null
+    }
+    const neighbour = shared ? touching(mid) || samples.map(touching).find(Boolean) : null
+    return { pts, length, shared, street, mid, neighbour: neighbour ? tidyAddress(neighbour.address) : "", on: false, full: true, feet: "" }
+  })
+  const centre = ring.reduce((c, p) => [c[0] + p[0] / ring.length, c[1] + p[1] / ring.length], [0, 0])
+  const front = sides.filter((s) => s.street).sort((a, b) => b.length - a.length)[0]
+  sides.forEach((s) => {
+    if (s.street) s.name = s.street
+    else if (front) {
+      const fdir = sub(front.mid, centre), sdir = sub(s.mid, centre)
+      const cos = (fdir[0] * sdir[0] + fdir[1] * sdir[1]) / (len(fdir) * len(sdir) || 1)
+      s.name = cos < -0.5 ? (s.neighbour ? `Rear (next to ${s.neighbour})` : "Rear") : (s.neighbour ? `Side next to ${s.neighbour}` : "Side (neighbour)")
+    } else s.name = s.neighbour ? `Side next to ${s.neighbour}` : "Side"
+    s.outward = outward(s, centre)
+  })
+  // Buildings standing on this lot (centre inside the lot line).
+  const bRings = buildings.flatMap((b) => b.rings.map((r) => r.map(proj)))
+    .filter((r) => pip(r.reduce((c, p) => [c[0] + p[0] / r.length, c[1] + p[1] / r.length], [0, 0]), ring))
+  sides.forEach((s) => {
+    s.profile = s.street ? buildingProfile(s, bRings) : null
+    s.follow = false
+    s.fromEnd = null
+    s.endNames = [0, 1].map((e) => endName(s, e, sides, streetSegs))
+  })
+  return sides
+}
+
+/*
+ * The building's street-facing outline for one side: the stretch of the building's outline
+ * between the points nearest the two ends of the lot line, taking the way round that stays
+ * closest to the street. It includes courtyards and recessed entrances, so it's longer than
+ * the lot line when the front isn't flat. Only offered when it's at least 5% longer.
+ */
+function buildingProfile(side, rings) {
+  const A = side.pts[0], B = side.pts[side.pts.length - 1]
+  let best = null
+  for (let ring of rings) {
+    ring = ring.slice()
+    if (len(sub(ring[0], ring[ring.length - 1])) < 0.01) ring.pop()
+    const n = ring.length
+    const closest = (p) => {
+      let b = null
+      for (let i = 0; i < n; i++) {
+        const a = ring[i], ab = sub(ring[(i + 1) % n], a), l2 = ab[0] ** 2 + ab[1] ** 2 || 1
+        const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * ab[0] + (p[1] - a[1]) * ab[1]) / l2))
+        const q = [a[0] + ab[0] * t, a[1] + ab[1] * t], d = len(sub(p, q))
+        if (!b || d < b.d) b = { i, t, q, d }
+      }
+      return b
+    }
+    const ca = closest(A), cb = closest(B)
+    if (ca.d > 40 || cb.d > 40) continue // this building doesn't reach both ends of the side
+    const arc = (f, t) => {
+      const pts = [f.q]
+      if (!(f.i === t.i && f.t <= t.t)) { let i = f.i; do { i = (i + 1) % n; pts.push(ring[i]) } while (i !== t.i) }
+      pts.push(t.q)
+      return pts
+    }
+    for (const pts of [arc(ca, cb), arc(cb, ca).reverse()]) {
+      const mean = pts.reduce((m, p) => m + distToSeg(p, A, B), 0) / pts.length
+      if (!best || mean < best.mean) best = { pts, mean, length: pathLen(pts) }
+    }
+  }
+  return best && best.length > side.length * 1.05 ? { pts: best.pts, length: best.length } : null
+}
+
+/* What's at one end of a side, in words: "W 170th St corner", or "north end (toward E 184th St)". */
+function endName(s, e, sides, streetSegs) {
+  const p = e ? s.pts[s.pts.length - 1] : s.pts[0], q = e ? s.pts[0] : s.pts[s.pts.length - 1]
+  const corner = sides.find((o) => o !== s && o.street && [o.pts[0], o.pts[o.pts.length - 1]].some((x) => len(sub(x, p)) < 1))
+  if (corner) return `${corner.name} corner`
+  const d = sub(p, q), l = len(d) || 1, u = [d[0] / l, d[1] / l]
+  const compass = ["east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"][(Math.round(Math.atan2(u[1], u[0]) / (Math.PI / 4)) + 8) % 8]
+  let best = null // first cross street straight ahead of this end
+  for (const g of streetSegs) {
+    if (g.name === s.street) continue
+    const t = rayHit(p, u, g.a, g.b)
+    if (t !== null && t < 1500 && (!best || t < best.t)) best = { t, name: g.name }
+  }
+  return `${compass} end` + (best ? ` (toward ${best.name})` : "")
+}
+function rayHit(p, u, a, b) {
+  const r = sub(b, a), den = u[0] * r[1] - u[1] * r[0]
+  if (Math.abs(den) < 1e-9) return null
+  const ap = sub(a, p)
+  const t = (ap[0] * r[1] - ap[1] * r[0]) / den, v = (ap[0] * u[1] - ap[1] * u[0]) / den
+  return t >= 0 && v >= 0 && v <= 1 ? t : null
+}
+/*
+ * The city's building outlines and its tax-lot map were traced separately and can disagree by a
+ * few feet (on Block 1965 in Brooklyn every building sat ~3 ft north of its lot), so buildings
+ * straddle lot lines and the "building front" path is off. Find the one shift, within 8 ft, that
+ * puts the most of each building inside a single lot, and move all the outlines by it.
+ */
+function alignBuildings(buildings, lots, proj, unproj) {
+  const lotRings = lots.map((l) => l.rings[0].map(proj))
+  const lotBox = lotRings.map((r) => ({ w: Math.min(...r.map((p) => p[0])), e: Math.max(...r.map((p) => p[0])), n: Math.max(...r.map((p) => p[1])), s: Math.min(...r.map((p) => p[1])) }))
+  // A few points inside each building on this block (corners pulled 25% toward the centre, and the centre).
+  const samples = []
+  for (const b of buildings) {
+    const r = b.rings[0].slice(0, -1).map(proj), c = [r.reduce((a, p) => a + p[0], 0) / r.length, r.reduce((a, p) => a + p[1], 0) / r.length]
+    if (!lotRings.some((lr) => pip(c, lr))) continue
+    const pts = [c, ...r.map((p) => [p[0] * 0.75 + c[0] * 0.25, p[1] * 0.75 + c[1] * 0.25])]
+    samples.push({ pts, near: lotRings.map((lr, i) => i).filter((i) => { const bx = lotBox[i]; return c[0] > bx.w - 150 && c[0] < bx.e + 150 && c[1] > bx.s - 150 && c[1] < bx.n + 150 }) })
+  }
+  if (samples.length < 3) return buildings
+  const score = (dx, dy) => samples.reduce((sum, { pts, near }) => {
+    const counts = {}
+    for (const p of pts) { const q = [p[0] + dx, p[1] + dy], i = near.find((j) => pip(q, lotRings[j])); if (i !== undefined) counts[i] = (counts[i] || 0) + 1 }
+    return sum + Math.max(0, ...Object.values(counts)) / pts.length
+  }, 0) / samples.length
+  let best = [0, 0], top = score(0, 0)
+  const base = top
+  for (const step of [2, 0.5]) {
+    const [cx, cy] = best
+    for (let dx = -4 * step; dx <= 4 * step; dx += step) for (let dy = -4 * step; dy <= 4 * step; dy += step) {
+      const x = cx + dx, y = cy + dy
+      if (Math.hypot(x, y) > 8) continue
+      const v = score(x, y)
+      if (v > top + 1e-9) { top = v; best = [x, y] }
+    }
+  }
+  if (top - base < 0.02) return buildings // already lines up; leave as the city drew it
+  console.info(`Building outlines shifted ${best.map((v) => v.toFixed(1)).join(", ")} ft to match the lots (fit ${(base * 100).toFixed(0)}% → ${(top * 100).toFixed(0)}%)`)
+  const move = (ring) => ring.map((pt) => { const q = proj(pt); return unproj([q[0] + best[0], q[1] + best[1]]) })
+  return buildings.map((b) => ({ ...b, rings: b.rings.map(move) }))
+}
+
+function pip(p, ring) {
+  let inside = false
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j]
+    if ((yi > p[1]) !== (yj > p[1]) && p[0] < (xj - xi) * (p[1] - yi) / (yj - yi) + xi) inside = !inside
+  }
+  return inside
+}
+const pathLen = (pts) => pts.slice(1).reduce((n, p, i) => n + len(sub(p, pts[i])), 0)
+const shedPath = (sd) => sd.follow && sd.profile ? sd.profile.pts : sd.pts
+const sideLen = (sd) => sd.follow && sd.profile ? sd.profile.length : sd.length
+/* Which end a partial shed starts from: the user's choice, else the corner it shares with another marked side. */
+function effEnd(sd) {
+  if (sd.fromEnd !== null) return sd.fromEnd
+  const meets = (p) => state.sides.some((o) => o !== sd && o.on && [o.pts[0], o.pts[o.pts.length - 1]].some((q) => len(sub(p, q)) < 1))
+  return meets(sd.pts[sd.pts.length - 1]) && !meets(sd.pts[0]) ? 1 : 0
+}
+function pointAt(pts, d) {
+  for (let i = 1; i < pts.length; i++) {
+    const l = len(sub(pts[i], pts[i - 1]))
+    if (d <= l) { const t = d / (l || 1); return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t] }
+    d -= l
+  }
+  return pts[pts.length - 1]
+}
+function outward(s, centre) {
+  const a = s.pts[0], b = s.pts[s.pts.length - 1], d = sub(b, a), l = len(d) || 1
+  let n = [-d[1] / l, d[0] / l]
+  const toC = sub(centre, s.mid)
+  if (n[0] * toC[0] + n[1] * toC[1] > 0) n = [-n[0], -n[1]]
+  return n
+}
+
+/* ---------- Drawing ---------- */
+/* Panel and sketch together: after a change to the sides or the job. */
+function render() {
+  drawSketch()
+  ;["#sketchCard", "#sidesCard", "#jobCard", "#outCard", "#sketch", "#mapCtl"].forEach((c) => $(c).classList.remove("hidden"))
+  $("#outlineNote").classList.toggle("hidden", !state.oldOutlines)
+  $("#placeholder").classList.add("hidden"); $("#canvas").classList.remove("empty")
+  renderTable()
+}
+
+/*
+ * The automatic frame: the lot with ~120 ft around it, at least ~400 ft across so the streets and
+ * their names show, stretched to the map box's shape. state.view (set by dragging or zooming)
+ * replaces it until Re-center.
+ */
+function autoFrame(ratio) {
+  const tp = state.target.rings.flat().map(state.proj)
+  let minX = Math.min(...tp.map((p) => p[0])) - 120, maxX = Math.max(...tp.map((p) => p[0])) + 120
+  let minY = Math.min(...tp.map((p) => p[1])) - 120, maxY = Math.max(...tp.map((p) => p[1])) + 120
+  const grow = (lo, hi, min) => { const add = Math.max(0, min - (hi - lo)) / 2; return [lo - add, hi + add] }
+  ;[minX, maxX] = grow(minX, maxX, 400); [minY, maxY] = grow(minY, maxY, 400)
+  if ((maxX - minX) / (maxY - minY) < ratio) { const add = ((maxY - minY) * ratio - (maxX - minX)) / 2; minX -= add; maxX += add }
+  else { const add = ((maxX - minX) / ratio - (maxY - minY)) / 2; minY -= add; maxY += add }
+  return { cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, w: maxX - minX }
+}
+
+function mapRatio() { const b = $("#canvas").getBoundingClientRect(); return b.width / (b.height || b.width) || 1 }
+
+function drawSketch() {
+  const { job, lots, target, buildings, streets, sides, proj } = state
+  const box = $("#canvas").getBoundingClientRect(), ratio = mapRatio()
+  const v = state.view || autoFrame(ratio)
+  const W = v.w, H = W / ratio, minX = v.cx - W / 2, minY = v.cy - H / 2, maxX = minX + W, maxY = minY + H
+  const path = (r) => "M" + r.map(proj).map((p) => p.map((v) => v.toFixed(1)).join(",")).join("L") + "Z"
+  const pl = (pts) => pts.map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ")
+  const s = W / Math.min(900, Math.max(320, box.width || 520)) // ft per screen px, so text and strokes keep a steady size
+
+  // Colours: grey ground, white streets, this block's lots on white, buildings mid-grey,
+  // the lot warm yellow, everything about the shed in the one blue.
+  const C = { ground: "#e7e9ed", street: "#ffffff", lot: "#fbfbfc", lotLine: "#a3acb6", bldg: "#d6dae0",
+    lotFill: "#fff3c7", lotBldg: "#f2d98c", lotEdge: "#1d1d1f", label: "#5b6570", num: "#98a1ab", shed: "#0a66ff" }
+  const streetLines = streets.flatMap((st) => st.lines.map((l) =>
+    `<polyline points="${pl(l.map(proj))}" fill="none" stroke="${C.street}" stroke-width="${st.width}" stroke-linecap="square" stroke-linejoin="round"/>`)).join("")
+  const streetLabels = labelStreets(streets, proj, { minX, maxX, minY, maxY }, s)
+  const tRing = target.rings[0].map(proj)
+  const onLot = (b) => { const r = b.rings[0].slice(0, -1).map(proj); return pip([r.reduce((a, p) => a + p[0], 0) / r.length, r.reduce((a, p) => a + p[1], 0) / r.length], tRing) }
+  const lotFill = lots.flatMap((l) => l.rings.map((r) => `<path d="${path(r)}" fill="${l === target ? C.lotFill : C.lot}"/>`)).join("")
+  const bldg = buildings.flatMap((b) => b.rings.map((r) =>
+    `<path d="${path(r)}" fill="${b.bin === job.bin || onLot(b) ? C.lotBldg : C.bldg}" stroke="none"/>`)).join("")
+  const lotLines = lots.filter((l) => l !== target).flatMap((l) => l.rings.map((r) =>
+    `<path d="${path(r)}" fill="none" stroke="${C.lotLine}" stroke-width="${1.1 * s}"/>`)).join("")
+  const lotNums = lots.map((l) => {
+    const pts = l.rings[0].map(proj), c = pts.slice(0, -1).reduce((a, p, _, arr) => [a[0] + p[0] / arr.length, a[1] + p[1] / arr.length], [0, 0])
+    return c[0] < minX || c[0] > maxX || c[1] < minY || c[1] > maxY ? "" :
+      `<text x="${c[0].toFixed(1)}" y="${c[1].toFixed(1)}" font-size="${10.5 * s}" fill="${l === target ? "#6b5310" : C.num}" font-weight="${l === target ? 700 : 400}" text-anchor="middle" dominant-baseline="middle" pointer-events="none">${+l.bbl.slice(6)}</text>`
+  }).join("")
+  const targetPath = target.rings.map((r) => `<path d="${path(r)}" fill="none" stroke="${C.lotEdge}" stroke-width="${1.6 * s}"/>`).join("")
+
+  // Sides: every side of the lot has a pale blue band that says "tap me"; a chosen side turns
+  // into the solid blue shed line with its length in a blue tag.
+  const anyOn = sides.some((sd) => sd.on)
+  const sideEls = sides.map((sd, i) => {
+    const shed = sd.on ? shedLine(sd, s) : ""
+    // Chosen side: tag outside the lot (over the street or next lot), clear of the shed line. Others: length just inside.
+    const o = sd.on ? 26 : -24
+    const at = [sd.mid[0] + sd.outward[0] * o * s, sd.mid[1] + sd.outward[1] * o * s]
+    const txt = `${Math.round(sd.on ? sideLen(sd) : sd.length)} ft`
+    const tw = (txt.length * 7.4 + 14) * s, th = 20 * s
+    const lab = sd.on
+      ? `<g pointer-events="none"><rect x="${(at[0] - tw / 2).toFixed(1)}" y="${(at[1] - th / 2).toFixed(1)}" width="${tw.toFixed(1)}" height="${th.toFixed(1)}" rx="${th / 2}" fill="${C.shed}"/>
+         <text x="${at[0].toFixed(1)}" y="${at[1].toFixed(1)}" font-size="${12.5 * s}" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="#fff">${txt}</text></g>`
+      : sd.street ? `<text x="${at[0].toFixed(1)}" y="${at[1].toFixed(1)}" font-size="${12.5 * s}" text-anchor="middle" dominant-baseline="central" fill="${C.label}" pointer-events="none">${txt}</text>` : ""
+    return `<g class="side ${sd.on ? "on" : ""} ${anyOn ? "" : "invite"}" data-i="${i}">
+      <polyline class="hit" points="${pl(sd.pts)}" fill="none" stroke="transparent" stroke-width="${24 * s}"/>
+      <polyline class="halo" points="${pl(sd.pts)}" fill="none" stroke="${C.shed}" stroke-width="${12 * s}" stroke-linecap="round"/>
+      <polyline class="edge" points="${pl(sd.pts)}" fill="none" stroke="${sd.on ? C.shed : sd.street ? C.lotEdge : "#7d8791"}" stroke-width="${(sd.street || sd.on ? 3.5 : 2.2) * s}" stroke-dasharray="${sd.street || sd.on ? "" : 6 * s + " " + 4 * s}"/>
+      ${shed}${lab}</g>`
+  }).join("")
+
+  const north = `<g transform="translate(${maxX - 40 * s},${minY + 50 * s})">
+    <path d="M0,${-28 * s} L${9 * s},${6 * s} L0,${0} L${-9 * s},${6 * s}Z" fill="#333"/>
+    <text y="${22 * s}" font-size="${14 * s}" text-anchor="middle" font-weight="700">N</text></g>`
+  const bar = [10, 20, 25, 50, 100, 200, 500].reduce((b, n) => Math.abs(n - 110 * s) < Math.abs(b - 110 * s) ? n : b)
+  const scale = `<g transform="translate(${minX + 20 * s},${maxY - 24 * s})">
+    <rect width="${bar}" height="${5 * s}" fill="#333"/><text x="0" y="${-6 * s}" font-size="${12 * s}">0</text>
+    <text x="${bar}" y="${-6 * s}" font-size="${12 * s}" text-anchor="middle">${bar} ft</text></g>`
+  const title = `<g transform="translate(${minX + 16 * s},${minY + 26 * s})" font-size="${15 * s}">
+    <rect x="${-8 * s}" y="${-20 * s}" width="${340 * s}" height="${50 * s}" fill="#fff" fill-opacity=".92" rx="${4 * s}"/>
+    <text font-weight="700">${job.label}${job.lotInfo?.zipcode ? " " + job.lotInfo.zipcode : ""}</text>
+    <text y="${20 * s}">Block ${job.block}, Lot ${job.lot}, BIN ${job.bin}</text></g>`
+
+  $("#sketch").innerHTML = `<svg id="svg" xmlns="http://www.w3.org/2000/svg" viewBox="${minX} ${minY} ${W} ${H}" font-family="Arial, sans-serif">
+    <rect x="${minX}" y="${minY}" width="${W}" height="${H}" fill="${C.ground}"/>
+    ${streetLines}${lotFill}${bldg}${lotLines}${targetPath}${lotNums}${streetLabels}${sideEls}${north}${scale}${title}</svg>`
+  $("#sketch").querySelectorAll(".side").forEach((g) => g.addEventListener("click", () => {
+    if (pan.justDragged) return
+    const sd = state.sides[+g.dataset.i]; sd.on = !sd.on; state.justAdded = sd.on ? +g.dataset.i : null; render()
+  }))
+  $("#recenter").classList.toggle("hidden", !state.view)
+}
+
+/*
+ * Drag to move, pinch or scroll to zoom. While the finger or mouse moves only the viewBox changes
+ * (cheap); the sketch is redrawn on the next animation frame so text and lines keep their size.
+ * A tap that moved less than 6 px still counts as a tap on a side.
+ */
+const pan = { pts: new Map(), start: null, justDragged: false, raf: 0 }
+function setView(v) {
+  const auto = autoFrame(mapRatio())
+  const w = Math.min(Math.max(v.w, 60), auto.w * 1.6)
+  const reach = auto.w * 0.9 // how far from the lot you can wander: about a block
+  const cx = Math.min(Math.max(v.cx, auto.cx - reach), auto.cx + reach)
+  const cy = Math.min(Math.max(v.cy, auto.cy - reach), auto.cy + reach)
+  state.view = { cx, cy, w }
+  cancelAnimationFrame(pan.raf); pan.raf = requestAnimationFrame(drawSketch)
+}
+function currentView() { return state.view || autoFrame(mapRatio()) }
+function zoomAt(factor, clientX, clientY) {
+  const r = $("#sketch").getBoundingClientRect(), v = currentView(), h = v.w / mapRatio()
+  const fx = (clientX - r.left) / r.width - 0.5, fy = (clientY - r.top) / r.height - 0.5
+  const wx = v.cx + fx * v.w, wy = v.cy + fy * h, w = v.w * factor
+  setView({ cx: wx - fx * w, cy: wy - fy * w / mapRatio(), w })
+}
+const sk = $("#sketch")
+sk.addEventListener("pointerdown", (e) => {
+  if (!state) return
+  pan.pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
+  pan.start = { view: currentView(), pts: new Map([...pan.pts].map(([k, p]) => [k, { ...p }])), moved: false }
+})
+sk.addEventListener("pointermove", (e) => {
+  if (!pan.pts.has(e.pointerId) || !pan.start) return
+  pan.pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
+  const r = sk.getBoundingClientRect(), v0 = pan.start.view, ftPerPx = v0.w / r.width
+  const now = [...pan.pts.values()], was = [...pan.start.pts.values()]
+  if (now.length === 1 && was.length === 1) {
+    const dx = now[0].x - was[0].x, dy = now[0].y - was[0].y
+    if (!pan.start.moved && Math.hypot(dx, dy) < 6) return
+    if (!pan.start.moved) { pan.start.moved = true; sk.setPointerCapture(e.pointerId); sk.classList.add("dragging") }
+    setView({ cx: v0.cx - dx * ftPerPx, cy: v0.cy - dy * ftPerPx, w: v0.w })
+  } else if (now.length === 2 && was.length === 2) {
+    pan.start.moved = true
+    const mid = (a) => [(a[0].x + a[1].x) / 2, (a[0].y + a[1].y) / 2], dist = (a) => Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y)
+    const m0 = mid(was), m1 = mid(now), k = dist(was) / (dist(now) || 1)
+    const fx = (m0[0] - r.left) / r.width - 0.5, fy = (m0[1] - r.top) / r.height - 0.5, h0 = v0.w / mapRatio()
+    const wx = v0.cx + fx * v0.w, wy = v0.cy + fy * h0, w = v0.w * k
+    const gx = (m1[0] - r.left) / r.width - 0.5, gy = (m1[1] - r.top) / r.height - 0.5
+    setView({ cx: wx - gx * w, cy: wy - gy * w / mapRatio(), w })
+  }
+})
+const endPointer = (e) => {
+  if (!pan.pts.delete(e.pointerId)) return
+  if (pan.start?.moved) { pan.justDragged = true; setTimeout(() => { pan.justDragged = false }, 0) }
+  sk.classList.remove("dragging")
+  // Lifting one finger of a pinch: carry on panning with the other from here.
+  pan.start = pan.pts.size ? { view: currentView(), pts: new Map([...pan.pts].map(([k, p]) => [k, { ...p }])), moved: true } : null
+}
+sk.addEventListener("pointerup", endPointer)
+sk.addEventListener("pointercancel", endPointer)
+sk.addEventListener("wheel", (e) => {
+  if (!state) return
+  e.preventDefault()
+  zoomAt(Math.exp(e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX, e.clientY)
+}, { passive: false })
+$("#zoomIn").addEventListener("click", () => { const r = sk.getBoundingClientRect(); zoomAt(1 / 1.5, r.left + r.width / 2, r.top + r.height / 2) })
+$("#zoomOut").addEventListener("click", () => { const r = sk.getBoundingClientRect(); zoomAt(1.5, r.left + r.width / 2, r.top + r.height / 2) })
+$("#recenter").addEventListener("click", () => { state.view = null; drawSketch() })
+
+/* The shed: a thick blue line just outside the lot line, or along the building front when
+   "Follow the building front" is on. A partial length starts from the chosen end; longer than
+   the side extends equally past both ends. */
+function shedLine(sd, s) {
+  const path = shedPath(sd), L = pathLen(path)
+  const want = sd.full ? L : Math.max(0, +sd.feet || 0)
+  const off = 7 * s
+  const shift = (p) => [p[0] + sd.outward[0] * off, p[1] + sd.outward[1] * off]
+  let pts
+  if (want <= L) {
+    const a = effEnd(sd) === 1 ? L - want : 0
+    pts = [pointAt(path, a)]
+    let d = 0
+    for (let i = 1; i < path.length; i++) { d += len(sub(path[i], path[i - 1])); if (d > a && d < a + want) pts.push(path[i]) }
+    pts.push(pointAt(path, a + want))
+  } else {
+    const n = path.length, x = (want - L) / 2
+    const unit = (v) => { const l = len(v) || 1; return [v[0] / l, v[1] / l] }
+    const d0 = unit(sub(path[0], path[1])), d1 = unit(sub(path[n - 1], path[n - 2]))
+    pts = [[path[0][0] + d0[0] * x, path[0][1] + d0[1] * x], ...path, [path[n - 1][0] + d1[0] * x, path[n - 1][1] + d1[1] * x]]
+  }
+  return `<polyline points="${pts.map(shift).map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ")}" fill="none" stroke="#0a66ff" stroke-width="${9 * s}" stroke-linecap="butt" pointer-events="none"/>`
+}
+
+/* One label per street name, at the point of that street nearest the frame's centre. */
+function labelStreets(streets, proj, f, s) {
+  // Every point along each street inside the frame (City Map segments are block-long, so the
+  // midpoint alone is often off-screen), nearest the lot first; a name never lands on another.
+  const cx = (f.minX + f.maxX) / 2, cy = (f.minY + f.maxY) / 2, pad = 70 * s, gap = 110 * s
+  const cand = {}
+  for (const st of streets) for (const l of st.lines) {
+    const pts = l.map(proj)
+    for (let i = 1; i < pts.length; i++) for (let t = 0; t <= 1; t += 0.02) {
+      const m = [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t]
+      if (m[0] < f.minX + pad || m[0] > f.maxX - pad || m[1] < f.minY + pad || m[1] > f.maxY - pad) continue
+      let a = Math.atan2(pts[i][1] - pts[i - 1][1], pts[i][0] - pts[i - 1][0]) * 180 / Math.PI
+      if (a > 90) a -= 180; if (a < -90) a += 180
+      ;(cand[st.name] ||= []).push({ d: len(sub(m, [cx, cy])), m, a })
+    }
+  }
+  const placed = []
+  Object.entries(cand).map(([name, c]) => [name, c.sort((x, y) => x.d - y.d)]).sort((x, y) => x[1][0].d - y[1][0].d)
+    .forEach(([name, c]) => {
+      const spot = c.find((p) => placed.every((q) => len(sub(p.m, q.m)) > gap))
+      if (spot) placed.push({ name, ...spot })
+    })
+  return placed.map(({ name, m, a }) =>
+    `<text transform="translate(${m[0].toFixed(1)},${m[1].toFixed(1)}) rotate(${a.toFixed(1)})" font-size="${14 * s}" font-weight="700" fill="#6b7580" text-anchor="middle" dominant-baseline="middle" letter-spacing="${1 * s}" pointer-events="none">${name.toUpperCase()}</text>`).join("")
+}
+
+let resizeTimer
+addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => state && drawSketch(), 150) })
+
+/* ---------- Side list + output ---------- */
+function renderTable() {
+  const on = state.sides.map((sd, i) => [sd, i]).filter(([sd]) => sd.on)
+  const seg = (name, opts) => `<div class="seg" role="radiogroup">${opts.map(([v, label, sub, checked]) =>
+    `<label><input type="radio" name="${name}" value="${v}" ${checked ? "checked" : ""}>${label}${sub ? `<small>${sub}</small>` : ""}</label>`).join("")}</div>`
+  $("#sides").innerHTML = on.length ? on.map(([sd, i]) => {
+    const L = Math.round(sideLen(sd)), partial = !sd.full && +sd.feet > 0 && +sd.feet < sideLen(sd), end = effEnd(sd)
+    const shown = sd.full ? L : (+sd.feet || 0)
+    return `<div class="sideCard${state.justAdded === i ? " flash" : ""}" data-i="${i}">
+      <div class="row"><span class="k">${sd.name}</span><span class="v">${shown ? shown + " ft" : "—"}</span></div>
+      ${sd.profile ? `<div class="row">${seg(`p${i}`, [
+        ["lot", "Lot line", `${Math.round(sd.length)} ft, straight`, !sd.follow],
+        ["bldg", "Building front", `${Math.round(sd.profile.length)} ft, in and out`, sd.follow]])}</div>` : ""}
+      <div class="row">${seg(`m${i}`, [["full", "All of it", "", sd.full], ["ft", "Part of it", "", !sd.full]])}
+        ${sd.full ? "" : `<label class="feet"><input type="number" min="1" id="feet${i}" value="${sd.feet}" placeholder="0" aria-label="Feet of shed on ${sd.name}"><span>ft</span></label>`}</div>
+      ${partial ? `<div class="row stack"><span class="k" style="color:var(--ink-2);font-size:15px">Start from the</span><div class="ends">
+        ${[0, 1].map((e) => `<button type="button" class="end ${end === e ? "sel" : ""}" data-e="${e}" aria-pressed="${end === e}">${sd.endNames[e]}</button>`).join("")}
+      </div></div>` : ""}
+    </div>`
+  }).join("")
+    : `<div class="empty-sides"><b>No sides yet</b>Tap a side of the lot on the sketch. It shows up here, where you can set how much of it the shed covers.</div>`
+  $("#sides").querySelectorAll(".sideCard").forEach((card) => {
+    const i = +card.dataset.i, sd = state.sides[i]
+    card.querySelectorAll("input[type=radio]").forEach((r) => r.addEventListener("change", () => {
+      if (r.name[0] === "p") sd.follow = r.value === "bldg"; else sd.full = r.value === "full"
+      render()
+      if (!sd.full && r.name[0] === "m") $(`#feet${i}`)?.focus()
+    }))
+    card.querySelector("input[type=number]")?.addEventListener("change", (e) => { sd.feet = e.target.value; render() })
+    card.querySelectorAll("button.end").forEach((b) => b.addEventListener("click", () => { sd.fromEnd = +b.dataset.e; render() }))
+  })
+  // Show where a tapped side went: scroll its card into view (it flashes blue via CSS).
+  const added = state.justAdded != null && $(`.sideCard[data-i="${state.justAdded}"]`)
+  if (added) added.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest" })
+  state.justAdded = null
+  // And the other way: pointing at a card lights up its side on the sketch.
+  $("#sides").querySelectorAll(".sideCard").forEach((card) => {
+    const g = () => $(`#sketch .side[data-i="${card.dataset.i}"]`)
+    card.addEventListener("mouseenter", () => g()?.classList.add("hl"))
+    card.addEventListener("mouseleave", () => g()?.classList.remove("hl"))
+  })
+  const total = on.reduce((n, [sd]) => n + (sd.full ? sideLen(sd) : +sd.feet || 0), 0)
+  $("#total").innerHTML = on.length ? `<span>Total</span><span>about ${Math.round(total)} ft</span>` : ""
+  updateOut()
+}
+
+/* ---------- The email: subject, labelled lines, sketch ---------- */
+const LAND_USE = { "01": "One & Two Family Buildings", "02": "Multi-Family Walk-Up Buildings", "03": "Multi-Family Elevator Buildings",
+  "04": "Mixed Residential & Commercial Buildings", "05": "Commercial & Office Buildings", "06": "Industrial & Manufacturing",
+  "07": "Transportation & Utility", "08": "Public Facilities & Institutions", "09": "Open Space & Outdoor Recreation",
+  "10": "Parking Facilities", "11": "Vacant Land" }
+const num = (n) => n == null || n === "" ? "" : Number(n).toLocaleString("en-US")
+
+/*
+ * The message, as sections of label/value rows. Each value is a string (several lines allowed)
+ * or { text, href } for a link. The same sections make the page preview, the Gmail HTML and the
+ * plain-text copy.
+ */
+function email() {
+  const j = state.job, L = j.lotInfo || {}
+  const on = state.sides.filter((sd) => sd.on)
+  const total = on.reduce((n, sd) => n + (sd.full ? sideLen(sd) : +sd.feet || 0), 0)
+  const dim = (id) => $(`#${id}Def`).checked ? "Default" : (+$(`#${id}`).value ? `${+$(`#${id}`).value} ft` : "(not filled in)")
+  const client = $("#client").value.trim()
+  const both = $("input[name=jt]:checked")?.value === "both"
+  const notes = $("#notes").value.trim()
+  const sections = [
+    { title: "Property", rows: [
+      ["Address", j.label.replace(/,\s*[^,]+$/, "")],
+      ["Borough", j.boro],
+      ["ZIP", L.zipcode ? String(L.zipcode) : ""],
+      ["Block", j.block],
+      ["Lot", j.lot],
+      ["BBL", j.bbl],
+      ["BIN", j.bin]
+    ] },
+    { title: "The job", rows: [
+      ["Job type", both ? "Sidewalk shed and pipe scaffold" : "Sidewalk shed"],
+      ["Contractor", client || "(not filled in)"],
+      ["Shed location", on.length ? on.map(describe).join("\n") : "(not marked)"],
+      ["Total LFT", `about ${Math.round(total)} ft`],
+      ["Shed height", dim("height")],
+      ["Shed width", dim("width")],
+      ...(notes ? [["Notes", notes]] : [])
+    ] },
+    { title: "Lot information", rows: [
+      ["Owner", L.ownername || ""],
+      ["Lot area", L.lotarea ? `${num(L.lotarea)} sq ft` : ""],
+      ["Lot frontage", L.lotfront ? `${num(L.lotfront)} ft` : ""],
+      ["Lot depth", L.lotdepth ? `${num(L.lotdepth)} ft` : ""],
+      ["Buildings", num(L.numbldgs)],
+      ["Floors", num(L.numfloors)],
+      ["Gross floor area", L.bldgarea ? `${num(L.bldgarea)} sq ft` : ""],
+      ["Residential units", num(L.unitsres)],
+      ["Total units", num(L.unitstotal)],
+      ["Land use", LAND_USE[L.landuse] || ""],
+      ["Zoning", [L.zonedist1, L.zonedist2].filter(Boolean).join(", ")],
+      ["Commercial overlay", [L.overlay1, L.overlay2].filter(Boolean).join(", ") || (j.lotInfo ? "None" : "")],
+      ["Zoning map", L.zonemap ? { text: L.zonemap, href: `https://www.nyc.gov/assets/planning/download/pdf/zoning/zoning-maps/map${String(L.zonemap).toLowerCase()}.pdf` } : ""]
+    ].filter(([, v]) => v) }
+  ]
+  const subject = `${both ? "SHED AND SCAFFOLD" : "SHED"} PLANS FOR ${client.toUpperCase() || "[CONTRACTOR]"}`
+  const val = (v) => typeof v === "object" ? v.text : v
+  const text = sections.map((sec) => `${sec.title.toUpperCase()}\n` + sec.rows.map(([k, v]) => {
+    const t = val(v)
+    return t.includes("\n") ? `${k}:\n  ${t.split("\n").join("\n  ")}` : `${k}: ${t}`
+  }).join("\n")).join("\n\n")
+  const missing = [
+    !on.length && { what: "shed sides (tap them on the sketch)", el: "#canvas" },
+    !client && { what: "contractor", el: "#client" },
+    !$("#heightDef").checked && !+$("#height").value && { what: "shed height", el: "#height" },
+    !$("#widthDef").checked && !+$("#width").value && { what: "shed width", el: "#width" }
+  ].filter(Boolean)
+  return { subject, text, html: (img) => emailHtml(sections, img), sections, missing }
+}
+
+/*
+ * Email-safe HTML: tables and inline styles only, so Gmail and Outlook keep it as drawn.
+ * A white card, one block per section with a small grey heading, labels in grey on the left,
+ * values on the right, the shed lines in the shed blue, and the sketch at the bottom.
+ */
+function emailHtml(sections, img) {
+  const esc = (x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+  const F = "font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;"
+  const cell = (k, v) => {
+    const shed = k === "Shed location" || k === "Total LFT"
+    const body = typeof v === "object"
+      ? `<a href="${esc(v.href)}" style="color:#0a66ff;text-decoration:underline">${esc(v.text)}</a>`
+      : esc(v).replace(/\n/g, "<br>")
+    return `<tr><td style="${F}padding:7px 16px 7px 0;width:150px;vertical-align:top;color:#6e6e73;font-size:14px;border-top:1px solid #ececf0">${esc(k)}</td>` +
+      `<td style="${F}padding:7px 0;vertical-align:top;color:${shed ? "#0a4fd1" : "#1d1d1f"};font-size:14px;${shed ? "font-weight:600;" : ""}border-top:1px solid #ececf0">${body}</td></tr>`
+  }
+  const block = (sec) => `<tr><td style="padding:18px 24px 4px">
+      <div style="${F}font-size:15px;font-weight:700;color:#1d1d1f;margin:0 0 6px">${esc(sec.title)}</div>
+      <table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%">${sec.rows.map(([k, v]) => cell(k, v)).join("")}</table>
+    </td></tr>`
+  const sketch = img ? `<tr><td style="padding:18px 24px 22px">
+      <div style="${F}font-size:15px;font-weight:700;color:#1d1d1f;margin:0 0 8px">Sketch <span style="font-weight:400;color:#6e6e73;font-size:13px">(blue = shed)</span></div>
+      <img src="${img}" width="580" style="display:block;width:100%;max-width:580px;height:auto;border:1px solid #e5e5ea;border-radius:8px" alt="Shed sketch">
+    </td></tr>` : `<tr><td style="padding:0 0 14px"></td></tr>`
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:separate;width:100%;max-width:640px;background:#ffffff;border:1px solid #e5e5ea;border-radius:12px">
+    ${sections.map(block).join("")}${sketch}</table>`
+}
+
+/* Nothing is copied with a gap in it: point at what's missing instead. */
+function blockIfMissing(e) {
+  document.querySelectorAll(".missing").forEach((n) => n.classList.remove("missing"))
+  if (!e.missing.length) return false
+  e.missing.forEach((m) => $(m.el).classList.add("missing"))
+  $("#copied").innerHTML = "Not copied yet. Still needed: " + e.missing.map((m, i) =>
+    `<button type="button" class="jump" data-el="${m.el}">${m.what}</button>`).join(", ") + "."
+  $("#copied").className = "copied bad"
+  $("#copied").scrollIntoView({ behavior: "smooth", block: "nearest" })
+  $("#copied").querySelectorAll(".jump").forEach((b) => b.addEventListener("click", () => {
+    const el = $(b.dataset.el); el.scrollIntoView({ behavior: "smooth", block: "center" })
+    if (el.tagName === "INPUT") setTimeout(() => el.focus(), 350)
+  }))
+  return true
+}
+function updateOut() {
+  if (!state) return
+  const e = email()
+  // clear a red outline as soon as that field is filled in
+  document.querySelectorAll(".missing").forEach((n) => { if (!e.missing.some((m) => $(m.el) === n)) n.classList.remove("missing") })
+  $("#subject").textContent = e.subject
+  $("#out").innerHTML = e.html(null)
+  $("#needs").textContent = e.missing.length ? "Still needed: " + e.missing.map((m) => m.what).join(", ") : ""
+  $("#needs").classList.toggle("hidden", !e.missing.length)
+  if (!e.missing.length && $("#copied").classList.contains("bad")) $("#copied").classList.add("hidden")
+}
+;["#client", "#height", "#width", "#notes"].forEach((id) => $(id).addEventListener("input", updateOut))
+document.querySelectorAll("input[name=jt]").forEach((r) => r.addEventListener("change", updateOut))
+;["#heightDef", "#widthDef"].forEach((id) => $(id).addEventListener("change", () => {
+  const f = $(id.replace("Def", "")); f.disabled = $(id).checked; if (f.disabled) f.value = ""; updateOut()
+}))
+
+/* The sketch as a PNG (blob), without the invisible tap targets. */
+function sketchPng() {
+  return new Promise((resolve, reject) => {
+    const svg = $("#svg"), vb = svg.viewBox.baseVal, w = 1600, h = Math.round(1600 * vb.height / vb.width)
+    const clone = svg.cloneNode(true)
+    clone.querySelectorAll(".hit, .halo").forEach((n) => n.remove())
+    const img = new Image()
+    img.onload = () => {
+      const c = Object.assign(document.createElement("canvas"), { width: w, height: h })
+      c.getContext("2d").drawImage(img, 0, 0, w, h)
+      c.toBlob((b) => b ? resolve(b) : reject(new Error("Couldn't draw the sketch")), "image/png")
+    }
+    img.onerror = () => reject(new Error("Couldn't draw the sketch"))
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(clone))
+  })
+}
+const toDataUrl = (blob) => new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(blob) })
+
+/*
+ * One copy = the labelled lines + the sketch, as rich text (HTML with the image inside), plus a
+ * plain-text version for apps that can't take rich text. Pasting into a Gmail message gives the
+ * table and the picture in the body.
+ */
+/*
+ * Copies go out as rich text (HTML) plus a plain-text fallback, so pasting into Gmail or Outlook
+ * keeps the labelled table and the picture. The PNG starts drawing inside the click: Safari only
+ * allows the clipboard call there.
+ */
+async function copy(kind) {
+  const e = email()
+  const png = kind === "text" ? null : sketchPng()
+  const items = {}
+  if (kind === "image") items["image/png"] = png
+  else {
+    items["text/html"] = (png ? png.then(toDataUrl) : Promise.resolve(null)).then((src) => new Blob([e.html(src)], { type: "text/html" }))
+    items["text/plain"] = new Blob([e.text], { type: "text/plain" })
+  }
+  await navigator.clipboard.write([new ClipboardItem(items)])
+}
+const COPIED = {
+  both: "Copied the text and the sketch. Paste into the email body (Cmd+V).",
+  text: "Copied the text. Paste into the email body (Cmd+V).",
+  image: "Copied the sketch. Paste it into the email (Cmd+V)."
+}
+async function onCopy(kind) {
+  const e = email()
+  // The sketch alone only needs the sides; anything with text needs the whole job filled in.
+  if (blockIfMissing(kind === "image" ? { ...e, missing: e.missing.filter((m) => m.el === "#canvas") } : e)) return
+  try {
+    await copy(kind)
+    $("#copied").textContent = COPIED[kind]; $("#copied").className = "copied"
+  } catch (err) {
+    $("#copied").textContent = `Couldn't copy (${err.message}). Use Download sketch and copy the text by hand.`
+    $("#copied").className = "copied bad"
+  }
+}
+$("#copyBoth").addEventListener("click", () => onCopy("both"))
+$("#copyText").addEventListener("click", () => onCopy("text"))
+$("#copyImg").addEventListener("click", () => onCopy("image"))
+function describe(sd) {
+  const L = sideLen(sd), along = sd.follow && sd.profile ? ", following the building front" : ""
+  const whole = sd.street ? "full frontage" : "full length"
+  if (sd.full) return `${sd.name}: ${whole}${along} (${Math.round(L)} ft)`
+  const ft = +sd.feet || 0
+  if (!ft) return `${sd.name}: ? ft`
+  if (ft > L) return `${sd.name}: ${ft} ft${along}, running past both ends`
+  if (ft === Math.round(L)) return `${sd.name}: ${whole}${along} (${ft} ft)`
+  return `${sd.name}: ${ft} ft${along}, starting from the ${sd.endNames[effEnd(sd)]}`
+}
+
+/* ---------- PNG export (for the email) ---------- */
+$("#png").addEventListener("click", async () => {
+  const href = URL.createObjectURL(await sketchPng())
+  Object.assign(document.createElement("a"), { download: `shed-sketch-${state.job.label.split(",")[0].replace(/\W+/g, "-")}.png`, href }).click()
+  setTimeout(() => URL.revokeObjectURL(href), 5000)
+})
+</script>
+</body>
+</html>
