@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Shed plans for the drafter</title>
+<title>Shed Drawing Request</title>
 <style>
   /*
    * Look: Apple-style grouped lists on a quiet grey page. One accent, the shed blue: the colour
@@ -153,9 +153,8 @@
   .mail .row { align-items:flex-start; }
   .mail .k { color:var(--ink-2); flex:0 0 70px !important; font-size:15px; padding-top:1px; }
   .mail .subj { font-weight:600; }
-  #out { margin:4px -16px -10px; }
-  #out > table { border:0 !important; border-radius:0 !important; max-width:none !important; }
-  #out table table td:first-child { width:128px !important; }
+  #out { margin:0 0 4px; }
+  #out > div > p:first-child { margin-top:2px !important; }
   .primary { display:block; width:100%; margin-top:14px; border:0; border-radius:var(--r-md); padding:15px 18px; cursor:pointer;
     background:var(--shed); color:#fff; font:inherit; font-weight:600; font-size:17px; }
   .primary:hover { background:#0058e0; }
@@ -196,7 +195,7 @@
 </style>
 </head>
 <body>
-<header><span class="mark" aria-hidden="true"></span><h1>Shed plans</h1></header>
+<header><span class="mark" aria-hidden="true"></span><h1>Shed Drawing Request</h1></header>
 
 <div class="app">
   <section id="addrSec">
@@ -330,6 +329,8 @@ async function load(feature) {
   const bbl = String(p.addendum.pad.bbl)
   const job = {
     label: `${tidyAddress(p.name)}, ${p.borough}`,
+    street: String(p.name || "").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()), // "473 West 165 Street"
+    onStreet: tidyStreet(p.street || ""),
     bbl, bin: String(p.addendum.pad.bin || ""),
     boro: BORO[bbl[0]][1], block: String(+bbl.slice(1, 6)), lot: String(+bbl.slice(6))
   }
@@ -351,14 +352,14 @@ async function load(feature) {
     // and swapped in when they arrive; see refreshBuildings.
     const env = `ST_MakeEnvelope(${box.w},${box.s},${box.e},${box.n},4326)`
     const carto = (q) => fetch(`${CARTO}?q=${encodeURIComponent(q)}`).then((r) => r.json()).then((d) => d.rows)
-    const fresh = fetch(`${FOOTPRINTS}?$select=bin,the_geom&$where=${encodeURIComponent(`within_box(the_geom,${box.n},${box.w},${box.s},${box.e})`)}&$limit=500`)
-      .then((r) => r.json()).then((fc) => fc.features.map((f) => ({ bin: String(f.properties.bin), rings: rings(f.geometry) })))
+    const fresh = fetch(`${FOOTPRINTS}?$select=bin,height_roof,the_geom&$where=${encodeURIComponent(`within_box(the_geom,${box.n},${box.w},${box.s},${box.e})`)}&$limit=500`)
+      .then((r) => r.json()).then((fc) => fc.features.map((f) => ({ bin: String(f.properties.bin), h: +f.properties.height_roof || 0, rings: rings(f.geometry) })))
     const [fp, cl] = await Promise.all([
-      carto(`SELECT bin, ST_AsGeoJSON(the_geom, 7) g FROM building_footprints WHERE the_geom && ${env}`),
+      carto(`SELECT bin, heightroof, ST_AsGeoJSON(the_geom, 7) g FROM building_footprints WHERE the_geom && ${env}`),
       carto(`SELECT street_nm, streetwidt, ST_AsGeoJSON(the_geom, 7) g FROM dcp_dcm_street_centerline WHERE the_geom && ${env}
              AND feat_type = 'Mapped_St' AND paper_st = 'N' AND stair_st = 'N' AND street_nm IS NOT NULL`)
     ])
-    const buildings = fp.map((r) => ({ bin: String(r.bin), rings: rings(JSON.parse(r.g)) }))
+    const buildings = fp.map((r) => ({ bin: String(r.bin), h: +r.heightroof || 0, rings: rings(JSON.parse(r.g)) }))
     const streets = cl.map((r) => ({ name: tidyStreet(r.street_nm), width: +r.streetwidt || 60, lines: lines(JSON.parse(r.g)) }))
 
     const lat0 = (box.n + box.s) / 2, lon0 = (box.e + box.w) / 2
@@ -519,6 +520,7 @@ function findSides({ target, lots, streets, buildings, proj }) {
     s.follow = false
     s.fromEnd = null
     s.endNames = [0, 1].map((e) => endName(s, e, sides, streetSegs))
+    if (s.street) s.cross = [0, 1].map((e) => crossStreet(s, e, streetSegs))
   })
   return sides
 }
@@ -576,6 +578,18 @@ function endName(s, e, sides, streetSegs) {
     if (t !== null && t < 1500 && (!best || t < best.t)) best = { t, name: g.name }
   }
   return `${compass} end` + (best ? ` (toward ${best.name})` : "")
+}
+/* The first other street straight ahead of one end of a street side: that block face's cross street. */
+function crossStreet(s, e, streetSegs) {
+  const p = e ? s.pts[s.pts.length - 1] : s.pts[0], q = e ? s.pts[0] : s.pts[s.pts.length - 1]
+  const d = sub(p, q), l = len(d) || 1, u = [d[0] / l, d[1] / l]
+  let best = null
+  for (const g of streetSegs) {
+    if (g.name === s.street) continue
+    const t = rayHit(p, u, g.a, g.b)
+    if (t !== null && t < 1500 && (!best || t < best.t)) best = { t, name: g.name }
+  }
+  return best?.name || null
 }
 function rayHit(p, u, a, b) {
   const r = sub(b, a), den = u[0] * r[1] - u[1] * r[0]
@@ -943,46 +957,59 @@ function email() {
   const client = $("#client").value.trim()
   const both = $("input[name=jt]:checked")?.value === "both"
   const notes = $("#notes").value.trim()
+  // Cross streets: the two ends of the block face the address is on (else the first marked street side).
+  const front = state.sides.find((sd) => sd.street && sd.street === j.onStreet) || on.find((sd) => sd.street) || state.sides.find((sd) => sd.street)
+  const cross = [...new Set((front?.cross || []).filter(Boolean))].join(" – ")
+  // The building: tallest outline on this lot (roof height, feet).
+  const tRing = state.target.rings[0].map(state.proj)
+  const mine = state.buildings.filter((b) => b.bin === j.bin || (() => { const r = b.rings[0].slice(0, -1).map(state.proj); return pip([r.reduce((a, p) => a + p[0], 0) / r.length, r.reduce((a, p) => a + p[1], 0) / r.length], tRing) })())
+  const roof = Math.max(0, ...mine.map((b) => b.h || 0))
+  const city = j.boro === "Manhattan" ? "New York" : j.boro // postal city, as the drafter writes it
+  const building = [L.numfloors ? `${num(L.numfloors)} floors` : "", roof ? `about ${Math.round(roof)} ft tall` : ""].filter(Boolean).join(", ")
+    + (roof ? (roof < 100 ? " (under 100 ft: shed runs 5 ft past the building)" : " (100 ft or more: shed runs 20 ft past the building)")
+      // No outline in the city data: under 9 floors is safely under 100 ft.
+      : L.numfloors && +L.numfloors < 9 ? " (under 100 ft: shed runs 5 ft past the building)" : "")
+
+  // Sections follow the drawing set: title block, site plan (sheet 1), shed size (sheets 2 and 6).
   const sections = [
-    { title: "Property", rows: [
-      ["Address", j.label.replace(/,\s*[^,]+$/, "")],
-      ["Borough", j.boro],
-      ["ZIP", L.zipcode ? String(L.zipcode) : ""],
-      ["Block", j.block],
-      ["Lot", j.lot],
-      ["BBL", j.bbl],
-      ["BIN", j.bin]
+    { title: "Job", rows: [
+      ["Client", client || "(not filled in)"],
+      ["Project address", `${j.street}, ${city}${L.zipcode ? " " + L.zipcode : ""}`],
+      ["Block / Lot", `${j.block} / ${j.lot}`],
+      ["Zone / Map", [L.zonedist1, L.zonedist2].filter(Boolean).join(", ") + (L.zonemap ? ` / ${String(L.zonemap).toUpperCase()}` : "")],
+      ["Cross streets", cross],
+      ["Project scope", both ? "Sidewalk shed and pipe scaffold" : "Sidewalk shed"]
     ] },
-    { title: "The job", rows: [
-      ["Job type", both ? "Sidewalk shed and pipe scaffold" : "Sidewalk shed"],
-      ["Contractor", client || "(not filled in)"],
+    { title: "Site plan", rows: [
+      ["Building", building],
+      ["Lot", [L.lotfront ? `${num(L.lotfront)} ft frontage` : "", L.lotdepth ? `${num(L.lotdepth)} ft deep` : ""].filter(Boolean).join(", ")],
       ["Shed location", on.length ? on.map(describe).join("\n") : "(not marked)"],
-      ["Total LFT", `about ${Math.round(total)} ft`],
-      ["Shed height", dim("height")],
-      ["Shed width", dim("width")],
+      ["Total shed length", `±${Math.round(total)} LF`]
+    ] },
+    { title: "Shed size", rows: [
+      ["Height", dim("height")],
+      ["Width", dim("width")],
       ...(notes ? [["Notes", notes]] : [])
     ] },
-    { title: "Lot information", rows: [
+    { title: "Other lot info", ref: true, rows: [
+      ["Borough", j.boro],
+      ["BIN", j.bin],
+      ["BBL", j.bbl],
       ["Owner", L.ownername || ""],
       ["Lot area", L.lotarea ? `${num(L.lotarea)} sq ft` : ""],
-      ["Lot frontage", L.lotfront ? `${num(L.lotfront)} ft` : ""],
-      ["Lot depth", L.lotdepth ? `${num(L.lotdepth)} ft` : ""],
-      ["Buildings", num(L.numbldgs)],
-      ["Floors", num(L.numfloors)],
+      ["Buildings on lot", num(L.numbldgs)],
       ["Gross floor area", L.bldgarea ? `${num(L.bldgarea)} sq ft` : ""],
-      ["Residential units", num(L.unitsres)],
-      ["Total units", num(L.unitstotal)],
+      ["Units", L.unitstotal != null ? `${num(L.unitsres)} residential, ${num(L.unitstotal)} total` : ""],
       ["Land use", LAND_USE[L.landuse] || ""],
-      ["Zoning", [L.zonedist1, L.zonedist2].filter(Boolean).join(", ")],
       ["Commercial overlay", [L.overlay1, L.overlay2].filter(Boolean).join(", ") || (j.lotInfo ? "None" : "")],
-      ["Zoning map", L.zonemap ? { text: L.zonemap, href: `https://www.nyc.gov/assets/planning/download/pdf/zoning/zoning-maps/map${String(L.zonemap).toLowerCase()}.pdf` } : ""]
-    ].filter(([, v]) => v) }
-  ]
+      ["Zoning map", L.zonemap ? { text: `Map ${String(L.zonemap).toUpperCase()} (PDF)`, href: `https://www.nyc.gov/assets/planning/download/pdf/zoning/zoning-maps/map${String(L.zonemap).toLowerCase()}.pdf` } : ""]
+    ] }
+  ].map((sec) => ({ ...sec, rows: sec.rows.filter(([, v]) => v) }))
   const subject = `${both ? "SHED AND SCAFFOLD" : "SHED"} PLANS FOR ${client.toUpperCase() || "[CONTRACTOR]"}`
   const val = (v) => typeof v === "object" ? v.text : v
-  const text = sections.map((sec) => `${sec.title.toUpperCase()}\n` + sec.rows.map(([k, v]) => {
+  const text = sections.map((sec) => `${sec.title}\n` + sec.rows.map(([k, v]) => {
     const t = val(v)
-    return t.includes("\n") ? `${k}:\n  ${t.split("\n").join("\n  ")}` : `${k}: ${t}`
+    return t.includes("\n") ? `${k}:\n- ${t.split("\n").join("\n- ")}` : `${k}: ${t}`
   }).join("\n")).join("\n\n")
   const missing = [
     !on.length && { what: "shed sides (tap them on the sketch)", el: "#canvas" },
@@ -994,31 +1021,24 @@ function email() {
 }
 
 /*
- * Email-safe HTML: tables and inline styles only, so Gmail and Outlook keep it as drawn.
- * A white card, one block per section with a small grey heading, labels in grey on the left,
- * values on the right, the shed lines in the shed blue, and the sketch at the bottom.
+ * Plain, email-safe HTML: a bold heading per section and "Label: value" lines, nothing else.
+ * The sketch goes after the shed size, before the reference-only lot info (smaller, grey).
  */
 function emailHtml(sections, img) {
   const esc = (x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-  const F = "font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;"
-  const cell = (k, v) => {
-    const shed = k === "Shed location" || k === "Total LFT"
-    const body = typeof v === "object"
-      ? `<a href="${esc(v.href)}" style="color:#0a66ff;text-decoration:underline">${esc(v.text)}</a>`
-      : esc(v).replace(/\n/g, "<br>")
-    return `<tr><td style="${F}padding:7px 16px 7px 0;width:150px;vertical-align:top;color:#6e6e73;font-size:14px;border-top:1px solid #ececf0">${esc(k)}</td>` +
-      `<td style="${F}padding:7px 0;vertical-align:top;color:${shed ? "#0a4fd1" : "#1d1d1f"};font-size:14px;${shed ? "font-weight:600;" : ""}border-top:1px solid #ececf0">${body}</td></tr>`
+  const F = "font-family:Arial,Helvetica,sans-serif;"
+  const value = (v) => typeof v === "object"
+    ? `<a href="${esc(v.href)}" style="color:#0a66ff">${esc(v.text)}</a>`
+    : String(v).includes("\n") ? `<br>${String(v).split("\n").map((x) => `&nbsp;&nbsp;• ${esc(x)}`).join("<br>")}` : esc(v)
+  const block = (sec) => {
+    const size = sec.ref ? "13px" : "15px", color = sec.ref ? "#6e6e73" : "#1d1d1f"
+    return `<p style="${F}font-size:${sec.ref ? "14px" : "16px"};font-weight:bold;color:#1d1d1f;margin:18px 0 6px;padding-bottom:4px;border-bottom:1px solid #d9d9de">${esc(sec.title)}</p>` +
+      sec.rows.map(([k, v]) => `<p style="${F}font-size:${size};line-height:1.5;color:${color};margin:0 0 3px"><b>${esc(k)}:</b> ${value(v)}</p>`).join("")
   }
-  const block = (sec) => `<tr><td style="padding:18px 24px 4px">
-      <div style="${F}font-size:15px;font-weight:700;color:#1d1d1f;margin:0 0 6px">${esc(sec.title)}</div>
-      <table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%">${sec.rows.map(([k, v]) => cell(k, v)).join("")}</table>
-    </td></tr>`
-  const sketch = img ? `<tr><td style="padding:18px 24px 22px">
-      <div style="${F}font-size:15px;font-weight:700;color:#1d1d1f;margin:0 0 8px">Sketch <span style="font-weight:400;color:#6e6e73;font-size:13px">(blue = shed)</span></div>
-      <img src="${img}" width="580" style="display:block;width:100%;max-width:580px;height:auto;border:1px solid #e5e5ea;border-radius:8px" alt="Shed sketch">
-    </td></tr>` : `<tr><td style="padding:0 0 14px"></td></tr>`
-  return `<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:separate;width:100%;max-width:640px;background:#ffffff;border:1px solid #e5e5ea;border-radius:12px">
-    ${sections.map(block).join("")}${sketch}</table>`
+  const main = sections.filter((x) => !x.ref), ref = sections.filter((x) => x.ref)
+  const sketch = img ? `<p style="${F}font-size:16px;font-weight:bold;color:#1d1d1f;margin:18px 0 6px;padding-bottom:4px;border-bottom:1px solid #d9d9de">Sketch <span style="font-weight:normal;color:#6e6e73;font-size:13px">(blue = shed)</span></p>
+    <img src="${img}" width="600" style="display:block;width:100%;max-width:600px;height:auto" alt="Shed sketch">` : ""
+  return `<div style="max-width:640px">${main.map(block).join("")}${sketch}${ref.map(block).join("")}</div>`
 }
 
 /* Nothing is copied with a gap in it: point at what's missing instead. */
