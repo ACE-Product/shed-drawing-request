@@ -144,7 +144,7 @@
   .unitbox { display:inline-flex; align-items:baseline; gap:4px; }
   .unitbox span { color:var(--ink-2); }
   .unitbox:has(.num:disabled) { opacity:.4; }
-  .num { width:56px !important; text-align:right; font-weight:600; }
+  .num { width:160px !important; text-align:right; font-weight:600; }
   .group input:focus-visible, .group textarea:focus-visible { outline:none; }
   .row:focus-within { background:var(--shed-soft); }
   .num:disabled { color:var(--ink-3); }
@@ -248,11 +248,9 @@
           </div></div>
         <label class="row"><span class="k">Contractor</span><input type="text" id="client" placeholder="Required" style="text-align:right;max-width:60%"></label>
         <div class="row"><span class="k">Shed height</span>
-          <span class="unitbox"><input type="number" id="height" min="1" class="num" placeholder="" aria-label="Shed height in feet"><span>ft</span></span>
-          <label class="switch"><input type="checkbox" id="heightDef" role="switch"> Default</label></div>
+          <input type="text" id="height" class="num" value="8ft - 12ft" placeholder="e.g. 10ft" aria-label="Shed height"></div>
         <div class="row"><span class="k">Shed width</span>
-          <span class="unitbox"><input type="number" id="width" min="1" class="num" placeholder="" aria-label="Shed width in feet"><span>ft</span></span>
-          <label class="switch"><input type="checkbox" id="widthDef" role="switch"> Default</label></div>
+          <input type="text" id="width" class="num" value="8ft - 12ft" placeholder="e.g. 10ft" aria-label="Shed width"></div>
         <label class="row stack"><span class="k">Notes for the drafter</span><textarea id="notes" rows="2" placeholder="Optional"></textarea></label>
       </div>
     </section>
@@ -327,7 +325,9 @@ async function load(feature) {
   showMsg("")
   const p = feature.properties
   const bbl = String(p.addendum.pad.bbl)
+  const [lon, lat] = feature.geometry?.coordinates || []
   const job = {
+    lat, lon,
     label: `${tidyAddress(p.name)}, ${p.borough}`,
     street: String(p.name || "").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()), // "473 West 165 Street"
     onStreet: tidyStreet(p.street || ""),
@@ -953,7 +953,8 @@ function email() {
   const j = state.job, L = j.lotInfo || {}
   const on = state.sides.filter((sd) => sd.on)
   const total = on.reduce((n, sd) => n + (sd.full ? sideLen(sd) : +sd.feet || 0), 0)
-  const dim = (id) => $(`#${id}Def`).checked ? "Default" : (+$(`#${id}`).value ? `${+$(`#${id}`).value} ft` : "(not filled in)")
+  // Free text ("8ft - 12ft", "10 ft", "10"); a bare number gets "ft".
+  const dim = (id) => { const v = $(`#${id}`).value.trim(); return !v ? "(not filled in)" : /^\d+(\.\d+)?$/.test(v) ? `${v} ft` : v }
   const client = $("#client").value.trim()
   const both = $("input[name=jt]:checked")?.value === "both"
   const notes = $("#notes").value.trim()
@@ -972,7 +973,7 @@ function email() {
 
   // Sections follow the drawing set: title block, site plan (sheet 1), shed size (sheets 2 and 6).
   const sections = [
-    { title: "Job", rows: [
+    { title: "__JOB__", rows: [
       ["Client", client || "(not filled in)"],
       ["Project address", `${j.street}, ${city}${L.zipcode ? " " + L.zipcode : ""}`],
       ["Block / Lot", `${j.block} / ${j.lot}`],
@@ -1001,30 +1002,32 @@ function email() {
       ["Gross floor area", L.bldgarea ? `${num(L.bldgarea)} sq ft` : ""],
       ["Units", L.unitstotal != null ? `${num(L.unitsres)} residential, ${num(L.unitstotal)} total` : ""],
       ["Land use", LAND_USE[L.landuse] || ""],
-      ["Commercial overlay", [L.overlay1, L.overlay2].filter(Boolean).join(", ") || (j.lotInfo ? "None" : "")],
-      ["Zoning map", L.zonemap ? { text: `Map ${String(L.zonemap).toUpperCase()} (PDF)`, href: `https://www.nyc.gov/assets/planning/download/pdf/zoning/zoning-maps/map${String(L.zonemap).toLowerCase()}.pdf` } : ""]
+      ["Commercial overlay", [L.overlay1, L.overlay2].filter(Boolean).join(", ") || (j.lotInfo ? "None" : "")]
     ] }
   ].map((sec) => ({ ...sec, rows: sec.rows.filter(([, v]) => v) }))
   const subject = `${both ? "SHED AND SCAFFOLD" : "SHED"} PLANS FOR ${client.toUpperCase() || "[CONTRACTOR]"}`
+  sections[0].title = `New job - ${subject}`
+  // 3. The lot on ZoLa, at the very end: /l/lot/<boro>/<block>/<lot>, centred on the address.
+  const zola = `https://zola.planninglabs.nyc/l/lot/${j.bbl[0]}/${+j.block}/${+j.lot}?search=true` + (j.lat ? `#18/${j.lat.toFixed(7)}/${j.lon.toFixed(7)}` : "")
   const val = (v) => typeof v === "object" ? v.text : v
   const text = sections.map((sec) => `${sec.title}\n` + sec.rows.map(([k, v]) => {
     const t = val(v)
     return t.includes("\n") ? `${k}:\n- ${t.split("\n").join("\n- ")}` : `${k}: ${t}`
-  }).join("\n")).join("\n\n")
+  }).join("\n")).join("\n\n") + `\n\nView this lot on ZoLa: ${zola}`
   const missing = [
     !on.length && { what: "shed sides (tap them on the sketch)", el: "#canvas" },
     !client && { what: "contractor", el: "#client" },
-    !$("#heightDef").checked && !+$("#height").value && { what: "shed height", el: "#height" },
-    !$("#widthDef").checked && !+$("#width").value && { what: "shed width", el: "#width" }
+    !$("#height").value.trim() && { what: "shed height", el: "#height" },
+    !$("#width").value.trim() && { what: "shed width", el: "#width" }
   ].filter(Boolean)
-  return { subject, text, html: (img) => emailHtml(sections, img), sections, missing }
+  return { subject, text, html: (img) => emailHtml(sections, img, zola), sections, missing }
 }
 
 /*
  * Plain, email-safe HTML: a bold heading per section and "Label: value" lines, nothing else.
  * The sketch goes after the shed size, before the reference-only lot info (smaller, grey).
  */
-function emailHtml(sections, img) {
+function emailHtml(sections, img, zola) {
   const esc = (x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
   const F = "font-family:Arial,Helvetica,sans-serif;"
   const value = (v) => typeof v === "object"
@@ -1038,7 +1041,8 @@ function emailHtml(sections, img) {
   const main = sections.filter((x) => !x.ref), ref = sections.filter((x) => x.ref)
   const sketch = img ? `<p style="${F}font-size:16px;font-weight:bold;color:#1d1d1f;margin:18px 0 6px;padding-bottom:4px;border-bottom:1px solid #d9d9de">Sketch <span style="font-weight:normal;color:#6e6e73;font-size:13px">(blue = shed)</span></p>
     <img src="${img}" width="600" style="display:block;width:100%;max-width:600px;height:auto" alt="Shed sketch">` : ""
-  return `<div style="max-width:640px">${main.map(block).join("")}${sketch}${ref.map(block).join("")}</div>`
+  const link = zola ? `<p style="${F}font-size:14px;margin:18px 0 0"><a href="${esc(zola)}" style="color:#0a66ff">View this lot on ZoLa</a></p>` : ""
+  return `<div style="max-width:640px">${main.map(block).join("")}${sketch}${ref.map(block).join("")}${link}</div>`
 }
 
 /* Nothing is copied with a gap in it: point at what's missing instead. */
@@ -1069,9 +1073,6 @@ function updateOut() {
 }
 ;["#client", "#height", "#width", "#notes"].forEach((id) => $(id).addEventListener("input", updateOut))
 document.querySelectorAll("input[name=jt]").forEach((r) => r.addEventListener("change", updateOut))
-;["#heightDef", "#widthDef"].forEach((id) => $(id).addEventListener("change", () => {
-  const f = $(id.replace("Def", "")); f.disabled = $(id).checked; if (f.disabled) f.value = ""; updateOut()
-}))
 
 /* The sketch as a PNG (blob), without the invisible tap targets. */
 function sketchPng() {
